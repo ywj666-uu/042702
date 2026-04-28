@@ -421,3 +421,39 @@ def is_valid_age(age: int) -> bool:
 def is_valid_score(score: float) -> bool:
     """验证成绩是否有效（0-100）"""
     return score is not None and 0 <= score <= 100
+
+
+def input_yes_no(prompt: str, default_value: bool = False) -> bool:
+    """
+    确认输入（是/否）
+    
+    Args:
+        prompt: 提示信息
+        default_value: 默认值（True为是，False为否）
+    
+    Returns:
+        True（是）或 False（否）
+    """
+    default_str = "y" if default_value else "n"
+    full_prompt = f"{prompt} (y/n, 默认[{default_str}]): "
+    
+    valid_choices = ['y', 'n', 'Y', 'N', '']
+    
+    def validator(v: str) -> bool:
+        return v in valid_choices
+    
+    result = safe_input(
+        prompt=full_prompt,
+        validator=validator,
+        error_msg="请输入 y 或 n",
+        allow_empty=True,
+        max_attempts=3
+    )
+    
+    if result is None:
+        return False
+    
+    if result == "":
+        return default_value
+    
+    return result.lower() == 'y'
