@@ -1,6 +1,6 @@
 import sys
 from typing import Optional, Any, List, Dict, Callable, TypeVar, Generic
-from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 
 from core import (
     ValidationError,
@@ -17,159 +17,385 @@ from utils import (
     input_password
 )
 
+from .abc import (
+    InputComponent,
+    DisplayComponent,
+    InputComponentFactory,
+    DialogResult
+)
+
 
 T = TypeVar('T')
 
 
-class UIComponent(ABC):
-    @abstractmethod
-    def render(self) -> None:
-        pass
+@dataclass
+class InputState:
+    """输入组件状态"""
+    is_valid: bool = False
+    is_cancelled: bool = False
+    error_message: Optional[str] = None
+
+
+class BaseInputComponent(InputComponent[T], Generic[T]):
+    """
+    输入组件基类
     
-    @abstractmethod
-    def get_value(self) -> Any:
-        pass
-
-
-class TextInput(UIComponent):
+    实现通用的状态管理和属性访问
+    """
+    
     def __init__(self,
                  prompt: str,
+                 label: str = "",
+                 required: bool = True,
+                 default_value: Optional[T] = None,
+                 max_retries: int = 3,
+                 validator: Optional[Callable[[Any], bool]] = None):
+        self._prompt = prompt
+        self._label = label
+        self._required = required
+        self._default_value = default_value
+        self._max_retries = max_retries
+        self._validator = validator
+        
+        self._value: Optional[T] = None
+        self._state = InputState()
+    
+    @property
+    def label(self) -> str:
+        return self._label or self._prompt
+    
+    @property
+    def is_valid(self) -> bool:
+        return self._state.is_valid
+    
+    @property
+    def is_cancelled(self) -> bool:
+        return self._state.is_cancelled
+    
+    def get_value(self) -> Optional[T]:
+        return self._value
+    
+    def _set_valid(self, value: T) -> None:
+        self._value = value
+        self._state.is_valid = True
+        self._state.is_cancelled = False
+    
+    def _set_cancelled(self, message: str = "输入已取消") -> None:
+        self._value = None
+        self._state.is_valid = False
+        self._state.is_cancelled = True
+        self._state.error_message = message
+
+
+class TextInput(BaseInputComponent[str]):
+    """
+    文本输入组件
+    
+    实现 InputComponent[str] 接口
+    """
+    
+    def __init__(self,
+                 prompt: str,
+                 label: str = "",
+                 required: bool = True,
                  allow_empty: bool = False,
-                 validator: Optional[Callable[[str], bool]] = None,
                  default_value: Optional[str] = None,
-                 max_retries: int = 3):
-        self.prompt = prompt
-        self.allow_empty = allow_empty
-        self.validator = validator
-        self.default_value = default_value
-        self.max_retries = max_retries
-        self._value: Optional[str] = None
+                 max_retries: int = 3,
+                 validator: Optional[Callable[[str], bool]] = None):
+        super().__init__(
+            prompt=prompt,
+            label=label,
+            required=required,
+            default_value=default_value,
+            max_retries=max_retries,
+            validator=validator
+        )
+        self._allow_empty = allow_empty
     
     def render(self) -> None:
-        if self.default_value is not None:
-            self._value = safe_input_with_default(
-                self.prompt,
-                default_value=self.default_value,
-                allow_empty=self.allow_empty,
-                validator=self.validator,
-                max_retries=self.max_retries
+        display_prompt = self._prompt
+        if self._label:
+            display_prompt = f"{self._label}: {self._prompt}"
+        
+        if self._default_value is not None:
+            value = safe_input_with_default(
+                display_prompt,
+                default_value=self._default_value,
+                allow_empty=self._allow_empty,
+                validator=self._validator,
+                max_retries=self._max_retries
             )
         else:
-            self._value = safe_input(
-                self.prompt,
-                allow_empty=self.allow_empty,
-                validator=self.validator,
-                max_retries=self.max_retries
+            value = safe_input(
+                display_prompt,
+                allow_empty=self._allow_empty,
+                validator=self._validator,
+                error_msg="输入无效",
+                max_retries=self._max_retries
             )
+        
+        if value is None:
+            self._set_cancelled("输入取消或超过重试次数")
+        else:
+            self._set_valid(value)
+
+
+class IntInput(BaseInputComponent[int]):
+    """
+    整数输入组件
     
-    def get_value(self) -> Optional[str]:
-        return self._value
-
-
-class IntInput(UIComponent):
+    实现 InputComponent[int] 接口
+    """
+    
     def __init__(self,
                  prompt: str,
+                 label: str = "",
+                 required: bool = True,
                  min_value: Optional[int] = None,
                  max_value: Optional[int] = None,
                  default_value: Optional[int] = None,
                  allow_empty: bool = False,
                  max_retries: int = 3):
-        self.prompt = prompt
-        self.min_value = min_value
-        self.max_value = max_value
-        self.default_value = default_value
-        self.allow_empty = allow_empty
-        self.max_retries = max_retries
-        self._value: Optional[int] = None
+        super().__init__(
+            prompt=prompt,
+            label=label,
+            required=required,
+            default_value=default_value,
+            max_retries=max_retries
+        )
+        self._min_value = min_value
+        self._max_value = max_value
+        self._allow_empty = allow_empty
     
     def render(self) -> None:
-        if self.default_value is not None:
-            self._value = input_int_with_default(
-                self.prompt,
-                default_value=self.default_value,
-                min_value=self.min_value,
-                max_value=self.max_value,
-                allow_empty=self.allow_empty,
-                max_retries=self.max_retries
+        display_prompt = self._prompt
+        if self._min_value is not None and self._max_value is not None:
+            display_prompt = f"{self._prompt} ({self._min_value}-{self._max_value})"
+        
+        if self._default_value is not None:
+            value = input_int_with_default(
+                display_prompt,
+                default_value=self._default_value,
+                min_val=self._min_value,
+                max_val=self._max_value,
+                max_attempts=self._max_retries
             )
         else:
-            self._value = input_int(
-                self.prompt,
-                min_value=self.min_value,
-                max_value=self.max_value,
-                allow_empty=self.allow_empty,
-                max_retries=self.max_retries
+            value = input_int(
+                display_prompt,
+                min_val=self._min_value,
+                max_val=self._max_value,
+                allow_empty=self._allow_empty,
+                max_attempts=self._max_retries
             )
+        
+        if value is None and self._required:
+            self._set_cancelled("输入取消或无效")
+        else:
+            self._set_valid(value)
+
+
+class FloatInput(BaseInputComponent[float]):
+    """
+    浮点数输入组件
     
-    def get_value(self) -> Optional[int]:
-        return self._value
-
-
-class FloatInput(UIComponent):
+    实现 InputComponent[float] 接口
+    """
+    
     def __init__(self,
                  prompt: str,
+                 label: str = "",
+                 required: bool = True,
                  min_value: Optional[float] = None,
                  max_value: Optional[float] = None,
                  default_value: Optional[float] = None,
                  allow_empty: bool = False,
                  max_retries: int = 3):
-        self.prompt = prompt
-        self.min_value = min_value
-        self.max_value = max_value
-        self.default_value = default_value
-        self.allow_empty = allow_empty
-        self.max_retries = max_retries
-        self._value: Optional[float] = None
+        super().__init__(
+            prompt=prompt,
+            label=label,
+            required=required,
+            default_value=default_value,
+            max_retries=max_retries
+        )
+        self._min_value = min_value
+        self._max_value = max_value
+        self._allow_empty = allow_empty
     
     def render(self) -> None:
-        if self.default_value is not None:
-            self._value = input_float_with_default(
-                self.prompt,
-                default_value=self.default_value,
-                min_value=self.min_value,
-                max_value=self.max_value,
-                allow_empty=self.allow_empty,
-                max_retries=self.max_retries
+        display_prompt = self._prompt
+        if self._min_value is not None and self._max_value is not None:
+            display_prompt = f"{self._prompt} ({self._min_value}-{self._max_value})"
+        
+        if self._default_value is not None:
+            value = input_float_with_default(
+                display_prompt,
+                default_value=self._default_value,
+                min_val=self._min_value,
+                max_val=self._max_value,
+                max_attempts=self._max_retries
             )
         else:
-            self._value = input_float(
-                self.prompt,
-                min_value=self.min_value,
-                max_value=self.max_value,
-                allow_empty=self.allow_empty,
-                max_retries=self.max_retries
+            value = input_float(
+                display_prompt,
+                min_val=self._min_value,
+                max_val=self._max_value,
+                allow_empty=self._allow_empty,
+                max_attempts=self._max_retries
             )
+        
+        if value is None and self._required:
+            self._set_cancelled("输入取消或无效")
+        else:
+            self._set_valid(value)
+
+
+class ConfirmDialog(BaseInputComponent[bool]):
+    """
+    确认对话框组件
     
-    def get_value(self) -> Optional[float]:
-        return self._value
-
-
-class ConfirmDialog(UIComponent):
+    实现 InputComponent[bool] 接口
+    """
+    
     def __init__(self,
                  message: str,
                  default_value: bool = False,
-                 danger: bool = False):
-        self.message = message
-        self.default_value = default_value
-        self.danger = danger
-        self._value: bool = False
+                 danger: bool = False,
+                 label: str = ""):
+        super().__init__(
+            prompt=message,
+            label=label,
+            required=True,
+            default_value=default_value,
+            max_retries=3
+        )
+        self._danger = danger
     
     def render(self) -> None:
-        if self.danger:
+        if self._danger:
             print("\n" + "!" * 50)
-            print(f"[危险操作] {self.message}")
+            print(f"[危险操作] {self._prompt}")
             print("!" * 50)
         
-        self._value = input_yes_no(
-            self.message,
-            default_value=self.default_value
+        value = input_yes_no(
+            self._prompt,
+            default_value=self._default_value
+        )
+        
+        self._set_valid(value)
+
+
+class PasswordInput(BaseInputComponent[str]):
+    """
+    密码输入组件（隐藏输入）
+    """
+    
+    def __init__(self,
+                 prompt: str = "请输入密码",
+                 label: str = "密码",
+                 required: bool = True,
+                 min_length: int = 1,
+                 max_retries: int = 3):
+        super().__init__(
+            prompt=prompt,
+            label=label,
+            required=required,
+            max_retries=max_retries
+        )
+        self._min_length = min_length
+    
+    def render(self) -> None:
+        value = input_password(
+            prompt=self._prompt,
+            min_length=self._min_length,
+            max_attempts=self._max_retries
+        )
+        
+        if value is None:
+            self._set_cancelled("密码输入取消")
+        else:
+            self._set_valid(value)
+
+
+class ConsoleInputComponentFactory(InputComponentFactory):
+    """
+    控制台输入组件工厂
+    
+    创建用于控制台环境的输入组件
+    """
+    
+    def create_text_input(self,
+                          prompt: str,
+                          label: str = "",
+                          required: bool = True,
+                          allow_empty: bool = False,
+                          default_value: Optional[str] = None,
+                          max_retries: int = 3,
+                          validator: Optional[Callable[[str], bool]] = None) -> InputComponent[str]:
+        return TextInput(
+            prompt=prompt,
+            label=label,
+            required=required,
+            allow_empty=allow_empty,
+            default_value=default_value,
+            max_retries=max_retries,
+            validator=validator
         )
     
-    def get_value(self) -> bool:
-        return self._value
+    def create_int_input(self,
+                         prompt: str,
+                         label: str = "",
+                         required: bool = True,
+                         min_value: Optional[int] = None,
+                         max_value: Optional[int] = None,
+                         default_value: Optional[int] = None,
+                         max_retries: int = 3) -> InputComponent[int]:
+        return IntInput(
+            prompt=prompt,
+            label=label,
+            required=required,
+            min_value=min_value,
+            max_value=max_value,
+            default_value=default_value,
+            max_retries=max_retries
+        )
+    
+    def create_float_input(self,
+                           prompt: str,
+                           label: str = "",
+                           required: bool = True,
+                           min_value: Optional[float] = None,
+                           max_value: Optional[float] = None,
+                           default_value: Optional[float] = None,
+                           max_retries: int = 3) -> InputComponent[float]:
+        return FloatInput(
+            prompt=prompt,
+            label=label,
+            required=required,
+            min_value=min_value,
+            max_value=max_value,
+            default_value=default_value,
+            max_retries=max_retries
+        )
+    
+    def create_confirm_dialog(self,
+                              message: str,
+                              default_value: bool = False,
+                              danger: bool = False) -> InputComponent[bool]:
+        return ConfirmDialog(
+            message=message,
+            default_value=default_value,
+            danger=danger
+        )
 
 
-class MenuRenderer:
+class MenuRenderer(DisplayComponent):
+    """
+    菜单渲染器
+    
+    实现 DisplayComponent 接口
+    """
+    
     def __init__(self, app_name: str, version: str = "1.0.0"):
         self.app_name = app_name
         self.version = version
@@ -202,9 +428,9 @@ class MenuRenderer:
             print(f"{item['index']}. {item['label']}")
         print()
     
-    def render_menu(self, 
-                    grouped_items: Dict[str, List[Dict[str, Any]]],
-                    context: Dict[str, Any]) -> None:
+    def render(self, 
+               grouped_items: Dict[str, List[Dict[str, Any]]],
+               context: Dict[str, Any]) -> None:
         self.render_header(context)
         
         for group_name, items in grouped_items.items():
@@ -215,7 +441,13 @@ class MenuRenderer:
         print("=" * 60)
 
 
-class TableRenderer:
+class TableRenderer(DisplayComponent):
+    """
+    表格渲染器
+    
+    实现 DisplayComponent 接口
+    """
+    
     def __init__(self, columns: List[Dict[str, Any]]):
         self.columns = columns
     
@@ -232,7 +464,14 @@ class TableRenderer:
         
         return str(value)
     
-    def render(self, rows: List[Dict[str, Any]], title: str = "") -> None:
+    def render(self, data: Any) -> None:
+        if isinstance(data, dict):
+            rows = data.get("rows", [])
+            title = data.get("title", "")
+        else:
+            rows = data
+            title = ""
+        
         if title:
             print(f"\n--- {title} ---")
         
@@ -244,7 +483,6 @@ class TableRenderer:
         widths = [col.get("width", 15) for col in self.columns]
         
         format_str = "".join(f"{{:<{w}}}" for w in widths)
-        separator = "-" * sum(widths)
         
         print("-" * sum(widths))
         print(format_str.format(*headers))
@@ -275,6 +513,8 @@ class TableRenderer:
 
 
 class StudentTableRenderer(TableRenderer):
+    """学生表格渲染器"""
+    
     def __init__(self, show_age: bool = True, show_score: bool = True):
         columns = [
             {"key": "student_id", "label": "学号", "width": 18},
@@ -286,6 +526,8 @@ class StudentTableRenderer(TableRenderer):
 
 
 class RecycledTableRenderer(TableRenderer):
+    """回收站表格渲染器"""
+    
     def __init__(self):
         columns = [
             {"key": "recycle_id", "label": "回收ID", "width": 28},
@@ -298,6 +540,8 @@ class RecycledTableRenderer(TableRenderer):
 
 
 class AuditLogTableRenderer(TableRenderer):
+    """审计日志表格渲染器"""
+    
     def __init__(self):
         columns = [
             {"key": "timestamp", "label": "时间", "width": 20},

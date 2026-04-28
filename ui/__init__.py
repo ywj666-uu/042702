@@ -1,3 +1,11 @@
+from .abc import (
+    InputComponent,
+    DisplayComponent,
+    InputComponentFactory,
+    AbstractController,
+    DialogResult,
+    FormField
+)
 from .menu_config import (
     MenuConfig,
     MenuItem,
@@ -10,16 +18,19 @@ from .module_loader import (
     module_loader
 )
 from .components import (
-    UIComponent,
+    BaseInputComponent,
     TextInput,
     IntInput,
     FloatInput,
     ConfirmDialog,
+    PasswordInput,
+    ConsoleInputComponentFactory,
     MenuRenderer,
     TableRenderer,
     StudentTableRenderer,
     RecycledTableRenderer,
     AuditLogTableRenderer,
+    InputState,
     print_success,
     print_error,
     print_warning,
@@ -33,6 +44,12 @@ from .controller import (
 )
 
 __all__ = [
+    "InputComponent",
+    "DisplayComponent",
+    "InputComponentFactory",
+    "AbstractController",
+    "DialogResult",
+    "FormField",
     "MenuConfig",
     "MenuItem",
     "MenuGroup",
@@ -40,16 +57,19 @@ __all__ = [
     "ModuleLoader",
     "RegisteredModule",
     "module_loader",
-    "UIComponent",
+    "BaseInputComponent",
     "TextInput",
     "IntInput",
     "FloatInput",
     "ConfirmDialog",
+    "PasswordInput",
+    "ConsoleInputComponentFactory",
     "MenuRenderer",
     "TableRenderer",
     "StudentTableRenderer",
     "RecycledTableRenderer",
     "AuditLogTableRenderer",
+    "InputState",
     "print_success",
     "print_error",
     "print_warning",
