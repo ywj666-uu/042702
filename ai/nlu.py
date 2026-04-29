@@ -281,13 +281,14 @@ class SimpleNLUEngine(NLUEngine):
         """设置实体提取模式"""
         
         self._entity_patterns[EntityType.STUDENT_ID] = [
-            re.compile(r'\b(S|s)\d{3,6}\b'),
-            re.compile(r'\b(\d{3,6})\b', re.IGNORECASE),
+            re.compile(r'[Ss]\d{3,6}'),
+            re.compile(r'(?<![\d.])\d{3,6}(?![\d.])'),
         ]
         
         self._entity_patterns[EntityType.SCORE] = [
-            re.compile(r'(\d{1,3})\s*[分点]?'),
-            re.compile(r'(\d{1,3}\.\d{1,2})\s*[分点]?'),
+            re.compile(r'(?<![Ss\d])\d{1,3}\s*[分点]'),
+            re.compile(r'(?<![Ss\d])\d{1,3}\.\d{1,2}\s*[分点]?'),
+            re.compile(r'成绩\s*[为是]?\s*(\d{1,3}(?:\.\d{1,2})?)'),
         ]
         
         self._entity_patterns[EntityType.AGE] = [
@@ -336,36 +337,68 @@ class SimpleNLUEngine(NLUEngine):
         """
         尝试提取学生姓名（中文姓名）
         
-        使用简单规则：排除数字和符号后的连续中文字符
+        优先匹配"姓名XXX"、"名字XXX"等格式，然后匹配其他中文字符
         """
         entities = []
         
-        name_pattern = re.compile(r'[\u4e00-\u9fa5]{2,4}')
-        
-        for match in name_pattern.finditer(text):
-            matched_text = match.group()
+        name_prefix_pattern = re.compile(r'(?:姓名|名字|学生)[：:，,]?\s*([\u4e00-\u9fa5]{2,4})')
+        for match in name_prefix_pattern.finditer(text):
+            matched_text = match.group(1)
+            start_idx = match.start(1)
+            end_idx = match.end(1)
             
             is_overlapping = False
             for entity in existing_entities:
-                if (match.start() < entity.end_index and 
-                    match.end() > entity.start_index):
+                if (start_idx < entity.end_index and 
+                    end_idx > entity.start_index):
                     is_overlapping = True
                     break
-            
-            stop_words = ["统计", "平均", "查询", "删除", "修改", "添加", "学生", 
-                          "成绩", "年龄", "学号", "考勤", "诊断", "建议", "不及格"]
-            if any(word in matched_text for word in stop_words):
-                continue
             
             if not is_overlapping:
                 entity = Entity(
                     entity_type=EntityType.STUDENT_NAME,
                     value=matched_text,
                     text=matched_text,
-                    start_index=match.start(),
-                    end_index=match.end()
+                    start_index=start_idx,
+                    end_index=end_idx
                 )
                 entities.append(entity)
+        
+        if not entities:
+            name_pattern = re.compile(r'[\u4e00-\u9fa5]{2,4}')
+            
+            for match in name_pattern.finditer(text):
+                matched_text = match.group()
+                
+                is_overlapping = False
+                for entity in existing_entities:
+                    if (match.start() < entity.end_index and 
+                        match.end() > entity.start_index):
+                        is_overlapping = True
+                        break
+                
+                for entity in entities:
+                    if (match.start() < entity.end_index and 
+                        match.end() > entity.start_index):
+                        is_overlapping = True
+                        break
+                
+                stop_words = ["统计", "平均", "查询", "删除", "修改", "添加", "学生", 
+                              "成绩", "年龄", "学号", "考勤", "诊断", "建议", "不及格",
+                              "姓名", "名字", "查看", "帮我", "给我", "我要", "需要",
+                              "什么", "怎么", "如何", "多少", "几个", "哪些"]
+                if any(word in matched_text for word in stop_words):
+                    continue
+                
+                if not is_overlapping:
+                    entity = Entity(
+                        entity_type=EntityType.STUDENT_NAME,
+                        value=matched_text,
+                        text=matched_text,
+                        start_index=match.start(),
+                        end_index=match.end()
+                    )
+                    entities.append(entity)
         
         return entities
     
