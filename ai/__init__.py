@@ -1,0 +1,73 @@
+from .llm import (
+    LLMBackend,
+    OpenAIBackend,
+    LocalLLMBackend,
+    MockLLMBackend,
+    LLMProvider,
+    LLMConfig,
+    ChatMessage,
+    LLMResponse,
+    create_llm_backend
+)
+from .nlu import (
+    IntentType,
+    IntentResult,
+    EntityType,
+    Entity,
+    NLUEngine,
+    SimpleNLUEngine,
+    Slot,
+    IntentDefinition
+)
+from .tutor import (
+    AITutor,
+    LearningDiagnosis,
+    PersonalizedAdvice,
+    DiagnosisCategory,
+    AdvicePriority,
+    TutorConfig
+)
+from .interactive import (
+    NaturalLanguageInterface,
+    NLIResponse,
+    ResponseType,
+    TextInterface,
+    ConversationManager,
+    ConversationHistory,
+    Message,
+    MessageRole
+)
+
+__all__ = [
+    "LLMBackend",
+    "OpenAIBackend",
+    "LocalLLMBackend",
+    "MockLLMBackend",
+    "LLMProvider",
+    "LLMConfig",
+    "ChatMessage",
+    "LLMResponse",
+    "create_llm_backend",
+    "IntentType",
+    "IntentResult",
+    "EntityType",
+    "Entity",
+    "NLUEngine",
+    "SimpleNLUEngine",
+    "Slot",
+    "IntentDefinition",
+    "AITutor",
+    "LearningDiagnosis",
+    "PersonalizedAdvice",
+    "DiagnosisCategory",
+    "AdvicePriority",
+    "TutorConfig",
+    "NaturalLanguageInterface",
+    "NLIResponse",
+    "ResponseType",
+    "TextInterface",
+    "ConversationManager",
+    "ConversationHistory",
+    "Message",
+    "MessageRole"
+]
